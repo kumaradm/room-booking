@@ -110,9 +110,7 @@ export default function BookingPage({ roomId, renderHeader, goHome, onSuccess })
   // Fetch busy schedule directly for the selected room via getSchedule API
   const fetchRoomScheduleForDate = async (targetRoomEmail, targetDateStr) => {
     const token = await getOutlookToken();
-    if (!token || !targetRoomEmail) {
-      throw new Error("Unable to load the room schedule.");
-    }
+    if (!token || !targetRoomEmail) return [];
 
     const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -137,7 +135,8 @@ export default function BookingPage({ roomId, renderHeader, goHome, onSuccess })
       });
 
       if (!response.ok) {
-        throw new Error(`Room schedule request failed (HTTP ${response.status}).`);
+        console.error("Failed to fetch schedule from Graph API");
+        return [];
       }
 
       const data = await response.json();
@@ -159,7 +158,7 @@ export default function BookingPage({ roomId, renderHeader, goHome, onSuccess })
         });
     } catch (err) {
       console.error("Error fetching room schedule:", err);
-      throw err;
+      return [];
     }
   };
 
@@ -168,12 +167,8 @@ export default function BookingPage({ roomId, renderHeader, goHome, onSuccess })
     if (!room || !room.email) return;
 
     const loadSchedule = async () => {
-      try {
-        const busySlots = await fetchRoomScheduleForDate(room.email, date);
-        setAllBookingsOnDate(busySlots);
-      } catch (err) {
-        console.error("Unable to load room availability:", err);
-      }
+      const busySlots = await fetchRoomScheduleForDate(room.email, date);
+      setAllBookingsOnDate(busySlots);
     };
 
     loadSchedule();
@@ -268,6 +263,12 @@ export default function BookingPage({ roomId, renderHeader, goHome, onSuccess })
 
     setIsSubmitting(true);
 
+    const outlookToken = await getOutlookToken();
+    if (!outlookToken) {
+      setIsSubmitting(false);
+      return;
+    }
+
     const localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const startDateTime = `${date}T${startTime}:00`;
     const endDateTime = `${date}T${endTime}:00`;
@@ -292,28 +293,8 @@ export default function BookingPage({ roomId, renderHeader, goHome, onSuccess })
         return;
       }
 
-      // 2. Prepare the room-calendar event and notify the booker and signed-in user.
+      // 2. Prepare payload including both user attendee AND room resource email
       const selectedUserObj = usersList.find(u => u.id === selectedUserId);
-      const currentAccount = instance.getActiveAccount() || instance.getAllAccounts()[0];
-      const attendeeEmails = new Set();
-      const attendees = [
-        { address: selectedUserObj?.email, name: selectedUserObj?.full_name },
-        { address: currentAccount?.username, name: currentAccount?.name }
-      ]
-        .filter(attendee => {
-          if (!attendee.address) return false;
-          const normalizedEmail = attendee.address.toLowerCase();
-          if (attendeeEmails.has(normalizedEmail)) return false;
-          attendeeEmails.add(normalizedEmail);
-          return true;
-        })
-        .map(attendee => ({
-          emailAddress: {
-            address: attendee.address,
-            name: attendee.name || attendee.address
-          },
-          type: "required"
-        }));
 
       const eventPayload = {
         subject: title,
@@ -324,33 +305,36 @@ export default function BookingPage({ roomId, renderHeader, goHome, onSuccess })
           displayName: room.name,
           locationEmailAddress: room.email 
         },
-        attendees
+        attendees: [
+          {
+            emailAddress: {
+              address: selectedUserObj?.email || '',
+              name: selectedUserObj?.full_name || ''
+            },
+            type: "required"
+          },
+          {
+            emailAddress: {
+              address: room.email,
+              name: room.name
+            },
+            type: "resource"
+          }
+        ]
       };
 
-      // 3. Create the event directly in the room calendar.
-      const outlookToken = await getOutlookToken(["Calendars.ReadWrite.Shared", "User.Read"]);
-      if (!outlookToken) {
-        setIsSubmitting(false);
-        return;
-      }
-
-      const outlookResponse = await fetch(
-        `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(room.email)}/events`,
-        {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${outlookToken}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(eventPayload)
-        }
-      );
+      // 3. Post event to Microsoft Graph
+      const outlookResponse = await fetch('https://graph.microsoft.com/v1.0/me/events', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${outlookToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(eventPayload)
+      });
 
       if (!outlookResponse.ok) {
-        throw new Error(
-          `Room calendar rejected the booking (HTTP ${outlookResponse.status}). ` +
-          'Verify Calendars.ReadWrite.Shared consent and write access to this room calendar.'
-        );
+        throw new Error("Calendar service rejected the reservation request.");
       }
 
       setToastType('success');

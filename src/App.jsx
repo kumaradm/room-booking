@@ -28,6 +28,21 @@ const msalConfig = {
 
 const msalInstance = new PublicClientApplication(msalConfig);
 
+const getCheckInWindow = (meeting) => {
+  const meetingStart = new Date(`${meeting.booking_date}T${meeting.start_time}:00`);
+  const createdAt = meeting.created_at ? new Date(meeting.created_at) : null;
+  const createdAfterStart = createdAt && !Number.isNaN(createdAt.getTime()) && createdAt > meetingStart;
+  const windowStart = createdAfterStart
+    ? createdAt
+    : new Date(meetingStart.getTime() - 5 * 60000);
+  const deadlineBase = createdAfterStart ? createdAt : meetingStart;
+
+  return {
+    start: windowStart,
+    end: new Date(deadlineBase.getTime() + 5 * 60000)
+  };
+};
+
 // --- INNER APP LOGIC (Consumes MSAL Context Safely) ---
 function AppContent({ isMsalInitialized }) {
   // --- ROUTING: Check if this device should be the camera ---
@@ -263,6 +278,7 @@ function AppContent({ isMsalInitialized }) {
               booking_date: event.start.dateTime.split('T')[0],
               start_time: rawStart.substring(0, 5),
               end_time: rawEnd.substring(0, 5),
+              created_at: event.createdDateTime,
               title: event.subject || 'No Title',
               is_private: event.sensitivity === 'private',
               users: { full_name: displayName }
@@ -441,10 +457,9 @@ function AppContent({ isMsalInitialized }) {
   
   const isWithinCheckInWindow = useMemo(() => {
     if (!currentTargetMeeting) return false;
-    const nowMins = timeToMinutes(timeStrings.timeStr);
-    const startMins = timeToMinutes(currentTargetMeeting.start_time);
-    return (nowMins >= startMins - 5) && (nowMins <= startMins + 5);
-  }, [currentTargetMeeting, timeStrings.timeStr]);
+    const { start, end } = getCheckInWindow(currentTargetMeeting);
+    return currentTime >= start && currentTime <= end;
+  }, [currentTargetMeeting, currentTime]);
 
   const isLastFiveMinutes = useMemo(() => {
     if (currentStatus?.text !== "IN USE" || !activeMeeting) return false;
@@ -603,8 +618,8 @@ function AppContent({ isMsalInitialized }) {
       const meetingStartDateTime = new Date(`${activeMeeting.booking_date}T${activeMeeting.start_time}:00`);
       
       const hasMeetingStarted = now >= meetingStartDateTime;
-      const gracePeriodEnd = new Date(meetingStartDateTime.getTime() + 5 * 60000);
-      const isPastGracePeriod = now >= gracePeriodEnd;
+      const { end: checkInDeadline } = getCheckInWindow(activeMeeting);
+      const isPastGracePeriod = now >= checkInDeadline;
 
       if (hasMeetingStarted && isPastGracePeriod && !isPersonDetected) {
         console.log("No-show detected after meeting start! Auto-vacating room...");
@@ -622,17 +637,16 @@ function AppContent({ isMsalInitialized }) {
     }
 
     const currentMinuteStr = timeStrings.timeStr.substring(0, 5); 
-    const nowMins = timeToMinutes(timeStrings.timeStr);
-    const startMins = timeToMinutes(currentTargetMeeting.start_time);
-    const checkInDeadline = startMins + 5;
+    const now = new Date(currentTime);
+    const { end: checkInDeadline } = getCheckInWindow(currentTargetMeeting);
 
-    if (!hasCheckedIn && nowMins > checkInDeadline) {
+    if (!hasCheckedIn && now > checkInDeadline) {
       console.warn(`Check-in deadline missed for meeting ${currentTargetMeeting.id}. Cancelling reservation.`);
       handleCancelGhostMeeting(currentTargetMeeting.id);
       return;
     }
 
-    if (!hasCheckedIn && nowMins <= checkInDeadline) {
+    if (!hasCheckedIn && now <= checkInDeadline) {
       emptyMinutesRef.current = 0;
       return;
     }
@@ -658,10 +672,11 @@ function AppContent({ isMsalInitialized }) {
     if (!showRoomWarning || !currentTargetMeeting) return "";
     
     if (showCheckInButton) {
-      const nowMins = timeToMinutes(timeStrings.timeStr);
-      const startMins = timeToMinutes(currentTargetMeeting.start_time);
-      const windowEndMins = startMins + 5;
-      const minutesLeftToCheckIn = Math.max(0, windowEndMins - nowMins);
+      const { end: checkInDeadline } = getCheckInWindow(currentTargetMeeting);
+      const minutesLeftToCheckIn = Math.max(
+        0,
+        Math.ceil((checkInDeadline.getTime() - currentTime.getTime()) / 60000)
+      );
 
       if (minutesLeftToCheckIn === 0) {
         return `Please check in within less than a minute to save your booking!`;
@@ -671,7 +686,7 @@ function AppContent({ isMsalInitialized }) {
 
     const remaining = 5 - emptyMinutesRef.current;
     return `Room is empty. Auto-vacating in ${remaining} ${remaining === 1 ? 'minute' : 'minutes'}.`;
-  }, [showRoomWarning, showCheckInButton, timeStrings.timeStr, currentTargetMeeting]);
+  }, [showRoomWarning, showCheckInButton, currentTime, currentTargetMeeting]);
 
   const handleCheckIn = async () => {
     setHasCheckedIn(true);
