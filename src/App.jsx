@@ -43,6 +43,22 @@ const getCheckInWindow = (meeting) => {
   };
 };
 
+const calculateExtendedEndDateTime = (meeting, hours, minutes) => {
+  const endDate = meeting?.end_date || meeting?.booking_date;
+  if (!endDate || !meeting.end_time) return null;
+
+  const [year, month, day] = endDate.split('-').map(Number);
+  const [endHour, endMinute] = meeting.end_time.split(':').map(Number);
+  if (![year, month, day, endHour, endMinute].every(Number.isFinite)) return null;
+
+  const newEnd = new Date(year, month - 1, day, endHour, endMinute);
+  newEnd.setMinutes(newEnd.getMinutes() + hours * 60 + minutes);
+
+  const pad = value => String(value).padStart(2, '0');
+  return `${newEnd.getFullYear()}-${pad(newEnd.getMonth() + 1)}-${pad(newEnd.getDate())}` +
+    `T${pad(newEnd.getHours())}:${pad(newEnd.getMinutes())}:00`;
+};
+
 // --- INNER APP LOGIC (Consumes MSAL Context Safely) ---
 function AppContent({ isMsalInitialized }) {
   // --- ROUTING: Check if this device should be the camera ---
@@ -65,7 +81,7 @@ function AppContent({ isMsalInitialized }) {
 
   // Extend Page State
   const [extendHours, setExtendHours] = useState(0);
-  const [extendMinutes, setExtendMinutes] = useState(15);
+  const [extendMinutes, setExtendMinutes] = useState(30);
   const [isExtending, setIsExtending] = useState(false);
 
   const lastActiveMeetingIdRef = useRef(null);
@@ -277,6 +293,7 @@ function AppContent({ isMsalInitialized }) {
               id: event.id,
               booking_date: event.start.dateTime.split('T')[0],
               start_time: rawStart.substring(0, 5),
+              end_date: event.end.dateTime.split('T')[0],
               end_time: rawEnd.substring(0, 5),
               created_at: event.createdDateTime,
               title: event.subject || 'No Title',
@@ -454,6 +471,9 @@ function AppContent({ isMsalInitialized }) {
   const nextMeeting = USE_SIMULATOR ? (simulatedStatus === 'STARTING_SOON' ? statusConfigs.STARTING_SOON.meeting : null) : kioskState.nextMeeting;
 
   const currentTargetMeeting = activeMeeting || nextMeeting;
+  const extendedEndDateTime = activeMeeting
+    ? calculateExtendedEndDateTime(activeMeeting, extendHours, extendMinutes)
+    : null;
   
   const isWithinCheckInWindow = useMemo(() => {
     if (!currentTargetMeeting) return false;
@@ -520,15 +540,9 @@ function AppContent({ isMsalInitialized }) {
     }
 
     try {
-      const addedMinutes = extendHours * 60 + extendMinutes;
-      const currentEndMinutes = timeToMinutes(activeMeeting.end_time);
-      const targetEndMinutes = currentEndMinutes + addedMinutes;
-
-      const updatedEndH = Math.floor(targetEndMinutes / 60);
-      const updatedEndM = targetEndMinutes % 60;
-      const targetEndTimeStr = `${String(updatedEndH).padStart(2, '0')}:${String(updatedEndM).padStart(2, '0')}:00`;
-
-      const targetEndDateTimeLocal = `${activeMeeting.booking_date}T${targetEndTimeStr}`;
+      if (!extendedEndDateTime) {
+        throw new Error("Unable to calculate the extended meeting end time.");
+      }
 
       const response = await fetch(`https://graph.microsoft.com/v1.0/me/events/${activeMeeting.id}`, {
         method: "PATCH",
@@ -538,7 +552,7 @@ function AppContent({ isMsalInitialized }) {
         },
         body: JSON.stringify({
           end: {
-            dateTime: targetEndDateTimeLocal,
+            dateTime: extendedEndDateTime,
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
           }
         })
@@ -862,10 +876,12 @@ function AppContent({ isMsalInitialized }) {
   if (currentPage === 'extend') {
     return (
       <ExtendMeetingPage
+        activeMeeting={activeMeeting}
         extendHours={extendHours}
         setExtendHours={setExtendHours}
         extendMinutes={extendMinutes}
         setExtendMinutes={setExtendMinutes}
+        extendedEndDateTime={extendedEndDateTime}
         isExtending={isExtending}
         handleExtendMeeting={handleExtendMeeting}
         setCurrentPage={setCurrentPage}

@@ -4,52 +4,32 @@ export default function ExtendMeetingPage({
   activeMeeting,
   extendHours = 0,
   setExtendHours,
-  extendMinutes = 15,
+  extendMinutes = 30,
   setExtendMinutes,
+  extendedEndDateTime,
   isExtending = false,
   handleExtendMeeting,
   setCurrentPage,
   renderHeader
 }) {
+  const formatDisplayDateTime = (dateTime) => {
+    if (!dateTime) return '--';
+    const value = new Date(dateTime);
+    if (Number.isNaN(value.getTime())) return '--';
 
-  // Format active meeting's existing end time safely
-  const currentEndStr = activeMeeting?.end_time || "05:00 PM";
+    const formattedTime = value.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const dateKey = `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+    if (dateKey === activeMeeting?.booking_date) return formattedTime;
 
-  // Parse meeting raw date and end time to calculate the dynamically changing new end time
-  const getCalculatedNewEndTime = () => {
-    try {
-      if (!activeMeeting?.end_time) return "05:15 PM";
-      
-      const [hours24, mins] = activeMeeting.end_time.split(':').map(Number);
-      const date = new Date();
-      date.setHours(hours24, mins, 0, 0);
-
-      // Add the user's custom extension selection
-      date.setMinutes(date.getMinutes() + (extendHours * 60) + extendMinutes);
-
-      let h = date.getHours();
-      const m = String(date.getMinutes()).padStart(2, '0');
-      const ampm = h >= 12 ? 'PM' : 'AM';
-      h = h % 12 || 12;
-
-      return `${h}:${m} ${ampm}`;
-    } catch (e) {
-      return "05:15 PM";
-    }
+    const formattedDate = value.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    return `${formattedDate} ${formattedTime}`;
   };
 
-  // Human-readable format of raw start/end times for display
-  const formatDisplayTime = (rawTime) => {
-    if (!rawTime) return "05:00 PM";
-    const [hours, minutes] = rawTime.split(':').map(Number);
-    const ampm = hours >= 12 ? 'PM' : 'AM';
-    const displayHours = hours % 12 || 12;
-    const displayMinutes = minutes.toString().padStart(2, '0');
-    return `${displayHours}:${displayMinutes} ${ampm}`;
-  };
-
-  const currentEndTimeFormatted = activeMeeting ? formatDisplayTime(activeMeeting.end_time) : "5:00 PM";
-  const calculatedNewEndTime = getCalculatedNewEndTime();
+  const currentEndDateTime = activeMeeting
+    ? `${activeMeeting.end_date || activeMeeting.booking_date}T${activeMeeting.end_time}:00`
+    : null;
+  const currentEndTimeFormatted = formatDisplayDateTime(currentEndDateTime);
+  const calculatedNewEndTime = formatDisplayDateTime(extendedEndDateTime);
 
   return (
     <div className="min-h-screen w-full bg-[#C2C2C2] text-slate-900 p-6 md:p-10 flex flex-col justify-between font-sans select-none">
@@ -71,7 +51,7 @@ export default function ExtendMeetingPage({
             <button 
               onClick={() => {
                 setExtendHours(0);
-                setExtendMinutes(15);
+                setExtendMinutes(30);
                 setCurrentPage('dashboard');
               }}
               className="w-12 h-12 rounded-full bg-white/80 hover:bg-white text-slate-700 flex items-center justify-center shadow-md transition-all active:scale-95"
@@ -130,7 +110,7 @@ export default function ExtendMeetingPage({
               {/* Minutes Increment & Decrement Column */}
               <div className="flex flex-col gap-4">
                 <button 
-                  onClick={() => setExtendMinutes(prev => (prev >= 45 ? 0 : prev + 15))}
+                  onClick={() => setExtendMinutes(prev => (prev === 0 ? 30 : 0))}
                   className="w-14 h-14 rounded-full bg-[#007AFF] text-white flex items-center justify-center shadow transition-all active:scale-90"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor" className="size-6">
@@ -138,7 +118,7 @@ export default function ExtendMeetingPage({
                   </svg>
                 </button>
                 <button 
-                  onClick={() => setExtendMinutes(prev => (prev <= 0 ? 45 : prev - 15))}
+                  onClick={() => setExtendMinutes(prev => (prev === 0 ? 30 : 0))}
                   className="w-14 h-14 rounded-full bg-[#BFBFBF] text-white flex items-center justify-center shadow transition-all active:scale-90"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor" className="size-6">
