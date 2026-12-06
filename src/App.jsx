@@ -78,6 +78,7 @@ function AppContent({ isMsalInitialized }) {
   const [bookings, setBookings] = useState([]);
   const [hasCheckedIn, setHasCheckedIn] = useState(false);
   const [showToast, setShowToast] = useState(false);
+  const [resumedBreakDate, setResumedBreakDate] = useState(null);
 
   // Extend Page State
   const [extendHours, setExtendHours] = useState(0);
@@ -241,8 +242,9 @@ function AppContent({ isMsalInitialized }) {
     const nowMinutes = timeToMinutes(timeStrings.timeStr);
     const breakStart = 15 * 60;     
     const breakEnd = 15 * 60 + 30;  
-    return nowMinutes >= breakStart && nowMinutes < breakEnd;
-  }, [timeStrings.timeStr]);
+    const isInScheduledBreak = nowMinutes >= breakStart && nowMinutes < breakEnd;
+    return isInScheduledBreak && resumedBreakDate !== timeStrings.dateStr;
+  }, [timeStrings.timeStr, timeStrings.dateStr, resumedBreakDate]);
 
   const fetchBookings = useCallback(async () => {
     if (!room?.email) return; 
@@ -526,7 +528,7 @@ function AppContent({ isMsalInitialized }) {
   }, [getOutlookToken]);
 
   const handleResumeMeeting = () => {
-    console.log("Resuming current break session early.");
+    setResumedBreakDate(timeStrings.dateStr);
   };
 
   const handleExtendMeeting = async () => {
