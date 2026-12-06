@@ -54,7 +54,7 @@ function AppContent({ isMsalInitialized }) {
   const isAuthenticated = useIsAuthenticated();
   const [currentPage, setCurrentPage] = useState('dashboard');
   const [room, setRoom] = useState(null);
-  const [isPersonDetected, setIsPersonDetected] = useState(false);
+  const [isPersonDetected, setIsPersonDetected] = useState(null);
   const [isAuthResolving, setIsAuthResolving] = useState(true);
 
   // Core App States
@@ -68,9 +68,9 @@ function AppContent({ isMsalInitialized }) {
   const [extendMinutes, setExtendMinutes] = useState(15);
   const [isExtending, setIsExtending] = useState(false);
 
-  const emptyMinutesRef = useRef(0);
   const lastActiveMeetingIdRef = useRef(null);
-  const lastMinuteRef = useRef('');
+  const noPersonSinceRef = useRef(null);
+  const cancellationRequestedForRef = useRef(null);
 
   // Simulated status for testing purposes (can be toggled to 'STARTING_SOON', 'IN_USE', 'BREAK')
   const [simulatedStatus, setSimulatedStatus] = useState('IN_USE'); 
@@ -473,8 +473,8 @@ function AppContent({ isMsalInitialized }) {
     if (currentTargetMeeting?.id !== lastActiveMeetingIdRef.current) {
       lastActiveMeetingIdRef.current = currentTargetMeeting?.id || null;
       setHasCheckedIn(false);
-      emptyMinutesRef.current = 0;
-      lastMinuteRef.current = '';
+      noPersonSinceRef.current = null;
+      cancellationRequestedForRef.current = null;
     }
   }, [currentTargetMeeting]);
 
@@ -609,68 +609,58 @@ function AppContent({ isMsalInitialized }) {
     }
   };
 
-  // ✅ PLACE THE EFFECT HERE (After activeMeeting is defined)
   useEffect(() => {
-    if (!activeMeeting) return;
-
-    const checkAutoVacate = () => {
-      const now = new Date(currentTime);
-      const meetingStartDateTime = new Date(`${activeMeeting.booking_date}T${activeMeeting.start_time}:00`);
-      
-      const hasMeetingStarted = now >= meetingStartDateTime;
-      const { end: checkInDeadline } = getCheckInWindow(activeMeeting);
-      const isPastGracePeriod = now >= checkInDeadline;
-
-      if (hasMeetingStarted && isPastGracePeriod && !isPersonDetected) {
-        console.log("No-show detected after meeting start! Auto-vacating room...");
-        handleEndMeetingEarly();
-      }
-    };
-
-    checkAutoVacate();
-  }, [currentTime, activeMeeting, isPersonDetected, handleEndMeetingEarly]);
-
-  useEffect(() => {
-    if (!currentTargetMeeting || isBreakActive) { 
-      emptyMinutesRef.current = 0;
+    if (!activeMeeting || isBreakActive || isPersonDetected === null) {
+      noPersonSinceRef.current = null;
       return;
     }
 
-    const currentMinuteStr = timeStrings.timeStr.substring(0, 5); 
-    const now = new Date(currentTime);
-    const { end: checkInDeadline } = getCheckInWindow(currentTargetMeeting);
-
-    if (!hasCheckedIn && now > checkInDeadline) {
-      console.warn(`Check-in deadline missed for meeting ${currentTargetMeeting.id}. Cancelling reservation.`);
-      handleCancelGhostMeeting(currentTargetMeeting.id);
+    if (isPersonDetected) {
+      noPersonSinceRef.current = null;
       return;
     }
 
-    if (!hasCheckedIn && now <= checkInDeadline) {
-      emptyMinutesRef.current = 0;
-      return;
+    const now = currentTime.getTime();
+    if (noPersonSinceRef.current === null) {
+      noPersonSinceRef.current = { meetingId: activeMeeting.id, startedAt: now };
+    } else if (noPersonSinceRef.current.meetingId !== activeMeeting.id) {
+      noPersonSinceRef.current = { meetingId: activeMeeting.id, startedAt: now };
     }
 
-    if (lastMinuteRef.current !== currentMinuteStr) {
-      lastMinuteRef.current = currentMinuteStr;
-
-      if (!isPersonDetected) {
-        emptyMinutesRef.current += 1;
-        if (emptyMinutesRef.current >= 5) {
-          handleCancelGhostMeeting(currentTargetMeeting.id);
-        }
-      } else {
-        emptyMinutesRef.current = 0; 
-      }
+    const absenceDurationMs = now - noPersonSinceRef.current.startedAt;
+    if (
+      absenceDurationMs >= 5 * 60000 &&
+      cancellationRequestedForRef.current !== activeMeeting.id
+    ) {
+      cancellationRequestedForRef.current = activeMeeting.id;
+      handleCancelGhostMeeting(activeMeeting.id);
     }
-  }, [currentTime, isPersonDetected, currentTargetMeeting, hasCheckedIn, isBreakActive, timeStrings, handleCancelGhostMeeting]);
+  }, [currentTime, isPersonDetected, activeMeeting, isBreakActive, handleCancelGhostMeeting]);
 
   const showCheckInButton = isWithinCheckInWindow && !hasCheckedIn;
-  const showRoomWarning = currentTargetMeeting && !isPersonDetected && (emptyMinutesRef.current > 0 || showCheckInButton) && !isBreakActive;
+  const showRoomWarning = !isBreakActive && isPersonDetected === false && (
+    Boolean(activeMeeting) || showCheckInButton
+  );
 
   const warningLabelText = useMemo(() => {
     if (!showRoomWarning || !currentTargetMeeting) return "";
     
+    if (activeMeeting && isPersonDetected === false) {
+      const noPersonSince = noPersonSinceRef.current;
+      const startedAt = noPersonSince?.meetingId === activeMeeting.id
+        ? noPersonSince.startedAt
+        : currentTime.getTime();
+      const remainingMinutes = Math.max(
+        0,
+        Math.ceil((5 * 60000 - (currentTime.getTime() - startedAt)) / 60000)
+      );
+
+      if (remainingMinutes === 0) {
+        return "Room is empty. Auto-cancelling now.";
+      }
+      return `Room is empty. Auto-cancelling in ${remainingMinutes} ${remainingMinutes === 1 ? 'minute' : 'minutes'}.`;
+    }
+
     if (showCheckInButton) {
       const { end: checkInDeadline } = getCheckInWindow(currentTargetMeeting);
       const minutesLeftToCheckIn = Math.max(
@@ -683,10 +673,8 @@ function AppContent({ isMsalInitialized }) {
       }
       return `Please check in within ${minutesLeftToCheckIn} ${minutesLeftToCheckIn === 1 ? 'minute' : 'minutes'} to save your booking.`;
     }
-
-    const remaining = 5 - emptyMinutesRef.current;
-    return `Room is empty. Auto-vacating in ${remaining} ${remaining === 1 ? 'minute' : 'minutes'}.`;
-  }, [showRoomWarning, showCheckInButton, currentTime, currentTargetMeeting]);
+    return "";
+  }, [showRoomWarning, showCheckInButton, currentTime, currentTargetMeeting, activeMeeting, isPersonDetected]);
 
   const handleCheckIn = async () => {
     setHasCheckedIn(true);

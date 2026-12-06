@@ -10,8 +10,8 @@ export default function CameraHost({ roomId }) {
   const [errorMsg, setErrorMsg] = useState(null);
   const [personCount, setPersonCount] = useState(0);
 
-  // Use a ref to track the last sent state so we only update Supabase on state change
-  const lastOccupiedRef = useRef(false);
+  // The first detection must be sent to synchronize the room's current state.
+  const lastOccupiedRef = useRef(null);
 
   // 1. Load the COCO-SSD Model on Mount
   useEffect(() => {

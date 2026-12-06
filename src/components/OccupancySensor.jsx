@@ -6,22 +6,23 @@ export default function OccupancySensor({ roomId, onOccupancyChange }) {
   useEffect(() => {
     if (!roomId) return;
 
-    // 1. Fetch initial status from Supabase
-    async function fetchInitialStatus() {
+    let pollTimer;
+    let isMounted = true;
+
+    async function syncOccupancyStatus() {
       const { data, error } = await supabase
         .from('rooms')
         .select('is_occupied')
         .eq('id', roomId)
         .single();
 
-      if (data && !error && onOccupancyChange) {
+      if (error) {
+        console.error("Failed to fetch room occupancy:", error);
+      } else if (isMounted && data && onOccupancyChange) {
         onOccupancyChange(!!data.is_occupied);
       }
     }
 
-    fetchInitialStatus();
-
-    // 2. Real-time WebSocket listener
     const channel = supabase
       .channel('room-occupancy-sync')
       .on(
@@ -33,9 +34,18 @@ export default function OccupancySensor({ roomId, onOccupancyChange }) {
           }
         }
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          syncOccupancyStatus();
+          if (!pollTimer) {
+            pollTimer = setInterval(syncOccupancyStatus, 5000);
+          }
+        }
+      });
 
     return () => {
+      isMounted = false;
+      clearInterval(pollTimer);
       supabase.removeChannel(channel);
     };
   }, [roomId, onOccupancyChange]);
