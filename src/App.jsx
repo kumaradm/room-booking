@@ -69,7 +69,7 @@ function AppContent({ isMsalInitialized }) {
   const [isExtending, setIsExtending] = useState(false);
 
   const lastActiveMeetingIdRef = useRef(null);
-  const noPersonSinceRef = useRef(null);
+  const emptyMinuteChecksRef = useRef(0);
   const cancellationRequestedForRef = useRef(null);
 
   // Simulated status for testing purposes (can be toggled to 'STARTING_SOON', 'IN_USE', 'BREAK')
@@ -473,7 +473,7 @@ function AppContent({ isMsalInitialized }) {
     if (currentTargetMeeting?.id !== lastActiveMeetingIdRef.current) {
       lastActiveMeetingIdRef.current = currentTargetMeeting?.id || null;
       setHasCheckedIn(false);
-      noPersonSinceRef.current = null;
+      emptyMinuteChecksRef.current = 0;
       cancellationRequestedForRef.current = null;
     }
   }, [currentTargetMeeting]);
@@ -609,55 +609,46 @@ function AppContent({ isMsalInitialized }) {
     }
   };
 
+  const activeMeetingId = activeMeeting?.id;
   useEffect(() => {
-    if (!activeMeeting || isBreakActive || isPersonDetected === null) {
-      noPersonSinceRef.current = null;
+    if (!activeMeetingId || !hasCheckedIn || isBreakActive || isPersonDetected === null) {
+      emptyMinuteChecksRef.current = 0;
       return;
     }
 
     if (isPersonDetected) {
-      noPersonSinceRef.current = null;
+      emptyMinuteChecksRef.current = 0;
+      cancellationRequestedForRef.current = null;
       return;
     }
 
-    const now = currentTime.getTime();
-    if (noPersonSinceRef.current === null) {
-      noPersonSinceRef.current = { meetingId: activeMeeting.id, startedAt: now };
-    } else if (noPersonSinceRef.current.meetingId !== activeMeeting.id) {
-      noPersonSinceRef.current = { meetingId: activeMeeting.id, startedAt: now };
-    }
+    const occupancyCheckInterval = setInterval(() => {
+      emptyMinuteChecksRef.current += 1;
+      if (
+        emptyMinuteChecksRef.current >= 5 &&
+        cancellationRequestedForRef.current !== activeMeetingId
+      ) {
+        cancellationRequestedForRef.current = activeMeetingId;
+        handleCancelGhostMeeting(activeMeetingId);
+      }
+    }, 60000);
 
-    const absenceDurationMs = now - noPersonSinceRef.current.startedAt;
-    if (
-      absenceDurationMs >= 5 * 60000 &&
-      cancellationRequestedForRef.current !== activeMeeting.id
-    ) {
-      cancellationRequestedForRef.current = activeMeeting.id;
-      handleCancelGhostMeeting(activeMeeting.id);
-    }
-  }, [currentTime, isPersonDetected, activeMeeting, isBreakActive, handleCancelGhostMeeting]);
+    return () => clearInterval(occupancyCheckInterval);
+  }, [activeMeetingId, hasCheckedIn, isPersonDetected, isBreakActive, handleCancelGhostMeeting]);
 
   const showCheckInButton = isWithinCheckInWindow && !hasCheckedIn;
-  const showRoomWarning = !isBreakActive && isPersonDetected === false && (
-    Boolean(activeMeeting) || showCheckInButton
-  );
+  const showEmptyRoomWarning = Boolean(activeMeeting) &&
+    hasCheckedIn &&
+    isPersonDetected === false &&
+    !isBreakActive;
+  const showRoomWarning = showEmptyRoomWarning ||
+    (!isBreakActive && isPersonDetected === false && showCheckInButton);
 
   const warningLabelText = useMemo(() => {
     if (!showRoomWarning || !currentTargetMeeting) return "";
     
-    if (activeMeeting && isPersonDetected === false) {
-      const noPersonSince = noPersonSinceRef.current;
-      const startedAt = noPersonSince?.meetingId === activeMeeting.id
-        ? noPersonSince.startedAt
-        : currentTime.getTime();
-      const remainingMinutes = Math.max(
-        0,
-        Math.ceil((5 * 60000 - (currentTime.getTime() - startedAt)) / 60000)
-      );
-
-      if (remainingMinutes === 0) {
-        return "Room is empty. Auto-cancelling now.";
-      }
+    if (showEmptyRoomWarning) {
+      const remainingMinutes = Math.max(0, 5 - emptyMinuteChecksRef.current);
       return `Room is empty. Auto-cancelling in ${remainingMinutes} ${remainingMinutes === 1 ? 'minute' : 'minutes'}.`;
     }
 
@@ -674,23 +665,12 @@ function AppContent({ isMsalInitialized }) {
       return `Please check in within ${minutesLeftToCheckIn} ${minutesLeftToCheckIn === 1 ? 'minute' : 'minutes'} to save your booking.`;
     }
     return "";
-  }, [showRoomWarning, showCheckInButton, currentTime, currentTargetMeeting, activeMeeting, isPersonDetected]);
+  }, [showRoomWarning, showEmptyRoomWarning, showCheckInButton, currentTime, currentTargetMeeting]);
 
   const handleCheckIn = async () => {
     setHasCheckedIn(true);
     setShowToast(true);
     setTimeout(() => setShowToast(false), 3000);
-
-    if (room?.id) {
-      try {
-        await supabase
-          .from('rooms')
-          .update({ is_occupied: true, updated_at: new Date() })
-          .eq('id', room.id);
-      } catch (error) {
-        console.error("Failed to sync check-in status to database:", error);
-      }
-    }
   };
 
   const actionButtonClass =
