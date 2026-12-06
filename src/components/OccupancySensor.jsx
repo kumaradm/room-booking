@@ -38,7 +38,7 @@ export default function OccupancySensor({ roomId, onOccupancyChange }) {
         if (status === 'SUBSCRIBED') {
           syncOccupancyStatus();
           if (!pollTimer) {
-            pollTimer = setInterval(syncOccupancyStatus, 5000);
+            pollTimer = setInterval(syncOccupancyStatus, 60000);
           }
         }
       });

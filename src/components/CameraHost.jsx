@@ -60,68 +60,61 @@ export default function CameraHost({ roomId }) {
   useEffect(() => {
     if (!model || !videoRef.current) return;
 
-    let animationFrameId;
-    let lastDetectionTime = 0;
-    const DETECTION_INTERVAL = 150; // Runs evaluation ~6-7 times a second (light on CPU)
+    let detectionTimer;
+    let isActive = true;
+    const DETECTION_INTERVAL = 60000;
 
     // Set up real-time broadcast channel matching the occupancy sensor client
     const channel = supabase.channel('room-occupancy-sync');
     channel.subscribe();
 
-    const detectFrame = async () => {
+    const detectRoomOccupancy = async () => {
+      if (!isActive) return;
+
       const video = videoRef.current;
       if (!video || video.readyState !== 4) {
-        animationFrameId = requestAnimationFrame(detectFrame);
+        detectionTimer = setTimeout(detectRoomOccupancy, 1000);
         return;
       }
 
-      const now = performance.now();
-      if (now - lastDetectionTime > DETECTION_INTERVAL) {
-        lastDetectionTime = now;
+      try {
+        const predictions = await model.detect(video);
+        const detectedPeople = predictions.filter(
+          pred => pred.class === 'person' && pred.score > 0.5
+        );
 
-        try {
-          // Run prediction frame analysis
-          const predictions = await model.detect(video);
-          
-          // Count only objects identified as 'person' with >50% confidence
-          const detectedPeople = predictions.filter(
-            pred => pred.class === 'person' && pred.score > 0.5
-          );
+        const count = detectedPeople.length;
+        setPersonCount(count);
 
-          const count = detectedPeople.length;
-          setPersonCount(count);
+        const isOccupied = count > 0;
+        if (roomId && isOccupied !== lastOccupiedRef.current) {
+          lastOccupiedRef.current = isOccupied;
 
-          // Update database state only when occupancy status actually changes (empty vs occupied)
-          const isOccupied = count > 0;
-          if (roomId && isOccupied !== lastOccupiedRef.current) {
-            lastOccupiedRef.current = isOccupied;
-            
-            // Update base record table
-            await supabase
-              .from('rooms')
-              .update({ is_occupied: isOccupied, updated_at: new Date() })
-              .eq('id', roomId);
+          await supabase
+            .from('rooms')
+            .update({ is_occupied: isOccupied, updated_at: new Date() })
+            .eq('id', roomId);
 
-            // FIX: Broadcast state changes to the homepage over WebSockets
-            channel.send({
-              type: 'broadcast',
-              event: 'occupancy_change',
-              payload: { roomId, isPersonDetected: isOccupied }
-            });
-          }
-
-        } catch (err) {
-          console.error("Detection iteration error:", err);
+          channel.send({
+            type: 'broadcast',
+            event: 'occupancy_change',
+            payload: { roomId, isPersonDetected: isOccupied }
+          });
         }
+      } catch (err) {
+        console.error("Detection iteration error:", err);
       }
 
-      animationFrameId = requestAnimationFrame(detectFrame);
+      if (isActive) {
+        detectionTimer = setTimeout(detectRoomOccupancy, DETECTION_INTERVAL);
+      }
     };
 
-    detectFrame();
+    detectRoomOccupancy();
 
     return () => {
-      cancelAnimationFrame(animationFrameId);
+      isActive = false;
+      clearTimeout(detectionTimer);
       supabase.removeChannel(channel);
     };
   }, [model, roomId]);
