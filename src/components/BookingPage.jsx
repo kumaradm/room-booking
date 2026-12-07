@@ -100,9 +100,17 @@ export default function BookingPage({ roomId, renderHeader, goHome, onSuccess })
   // Load verified team accounts
   useEffect(() => {
     const trustedPeople = [
-      { id: "1", full_name: "Agus Pajrin J", email: "agus.pajrin@outlook.com" },
-      { id: "2", full_name: "Mayta Kamila", email: "mayta.kamila@outlook.com" },
-      { id: "3", full_name: "Yoseph H Paskarino", email: "yoseph.h@outlook.com" }
+      { id: "1", full_name: "Mayta Kamila", email: "maytakamila.antam@outlook.com" },
+      { id: "2", full_name: "Agus Pajrin J", email: "agus.pajrin@outlook.com" },
+      { id: "3", full_name: "Yoseph H Paskarino", email: "yoseph.h@outlook.com" },
+      { id: "4", full_name: "Primasona", email: "primasona.antam@outlook.com" },
+      { id: "5", full_name: "Zahra Charunisa", email: "zahracharunisa.antam@outlook.com" },
+      { id: "6", full_name: "Satria Besari", email: "satriabesari.antam@outlook.com" },
+      { id: "7", full_name: "Mutiara Andini", email: "mutiaraandini.antam@outlook.com" },
+      { id: "8", full_name: "Utiah Sukarini", email: "utiahsukarini.antam@outlook.com" },
+      { id: "9", full_name: "Brontosutopo", email: "brontosutopo.antam@outlook.com" },
+      { id: "10", full_name: "Aerodita", email: "aerodita.antam@outlook.com" },
+      { id: "11", full_name: "Angele Merard", email: "angelemerald.antam@outlook.com" }
     ];
     setUsersList(trustedPeople);
   }, []);
