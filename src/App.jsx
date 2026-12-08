@@ -978,6 +978,10 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
     setPresentationMode(mode);
     setCurrentPage(mode === 'EXTEND' ? 'extend' : 'dashboard');
     setSimulatedStatus(mode === 'EXTEND' ? 'IN_USE' : mode);
+    if (['STARTING_SOON', 'IN_USE'].includes(mode)) {
+      setIsPersonDetected(null);
+      setHasCheckedIn(false);
+    }
     setExtendHours(0);
     setExtendMinutes(30);
   };
@@ -1112,6 +1116,25 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
           </div>
           
           {meetingToDisplay ? renderUpcomingMeetingCard() : renderEmptyMeetingCard()}
+          {isPresentationMode && ['STARTING SOON', 'IN USE'].includes(currentStatus.text) && (
+            <div
+              aria-live="polite"
+              className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-full border border-white/15 bg-black/15 px-4 py-2 text-sm text-white/85"
+            >
+              <span className={`size-2.5 rounded-full ${
+                isPersonDetected === null
+                  ? 'animate-pulse bg-amber-300'
+                  : isPersonDetected
+                    ? 'bg-emerald-300'
+                    : 'bg-slate-300'
+              }`} />
+              <span>Occupancy sensor:</span>
+              <span className="font-semibold">
+                {isPersonDetected === null ? 'Connecting…' : isPersonDetected ? 'Room occupied' : 'Room empty'}
+              </span>
+              {hasCheckedIn && <span className="text-emerald-200">Auto-checked in</span>}
+            </div>
+          )}
         </div>
 
         {/* --- BOTTOM CONTROLS FOOTER --- */}

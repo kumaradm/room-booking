@@ -1,8 +1,14 @@
 // OccupancySensor.jsx
-import React, { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { supabase } from '../supabaseClient';
 
 export default function OccupancySensor({ roomId, onOccupancyChange }) {
+  const onOccupancyChangeRef = useRef(onOccupancyChange);
+
+  useEffect(() => {
+    onOccupancyChangeRef.current = onOccupancyChange;
+  }, [onOccupancyChange]);
+
   useEffect(() => {
     if (!roomId) return;
 
@@ -18,10 +24,13 @@ export default function OccupancySensor({ roomId, onOccupancyChange }) {
 
       if (error) {
         console.error("Failed to fetch room occupancy:", error);
-      } else if (isMounted && data && onOccupancyChange) {
-        onOccupancyChange(!!data.is_occupied);
+      } else if (isMounted && data && onOccupancyChangeRef.current) {
+        onOccupancyChangeRef.current(!!data.is_occupied);
       }
     }
+
+    syncOccupancyStatus();
+    pollTimer = setInterval(syncOccupancyStatus, 1000);
 
     const channel = supabase
       .channel('room-occupancy-sync')
@@ -29,26 +38,19 @@ export default function OccupancySensor({ roomId, onOccupancyChange }) {
         'broadcast',
         { event: 'occupancy_change' },
         (payload) => {
-          if (payload.payload.roomId === roomId && onOccupancyChange) {
-            onOccupancyChange(payload.payload.isPersonDetected);
+          if (payload.payload?.roomId === roomId && onOccupancyChangeRef.current) {
+            onOccupancyChangeRef.current(!!payload.payload.isPersonDetected);
           }
         }
       )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          syncOccupancyStatus();
-          if (!pollTimer) {
-            pollTimer = setInterval(syncOccupancyStatus, 1000);
-          }
-        }
-      });
+      .subscribe();
 
     return () => {
       isMounted = false;
       clearInterval(pollTimer);
       supabase.removeChannel(channel);
     };
-  }, [roomId, onOccupancyChange]);
+  }, [roomId]);
 
   // Return null so nothing renders on screen
   return null;
