@@ -1049,7 +1049,7 @@ function AppContent({ isMsalInitialized }) {
 }
 
 // --- OUTER WRAPPER ---
-export default function App() {
+function AuthenticatedApp() {
   const [isMsalInitialized, setIsMsalInitialized] = useState(false);
 
   useEffect(() => {
@@ -1076,3 +1076,5 @@ export default function App() {
     </MsalProvider>
   );
 }
+
+export default AuthenticatedApp;
