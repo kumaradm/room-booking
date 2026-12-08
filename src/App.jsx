@@ -107,7 +107,13 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
         end_time: "11:00",
         is_private: false,
         users: { full_name: "Jordan Lee" }
-      }
+      },
+      meetings: [
+        { id: "presentation-meeting-1", title: "Product Planning", start_time: "10:30", end_time: "11:00", users: { full_name: "Jordan Lee" } },
+        { id: "presentation-meeting-2", title: "Design Critique", start_time: "11:30", end_time: "12:00", users: { full_name: "Maya Chen" } },
+        { id: "presentation-meeting-3", title: "Quarterly Roadmap", start_time: "13:00", end_time: "14:00", users: { full_name: "Sam Patel" } },
+        { id: "presentation-meeting-4", title: "Team Retrospective", start_time: "14:30", end_time: "15:00", users: { full_name: "Taylor Morgan" } }
+      ]
     },
     STARTING_SOON: {
       text: "STARTING SOON",
@@ -823,6 +829,33 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
     );
   };
 
+  const renderPresentationMeetingList = () => (
+    <div className="mt-4 flex min-h-0 w-full max-w-5xl flex-1 flex-col rounded-[2rem] border border-white/20 bg-white/10 p-4 text-left shadow-2xl backdrop-blur-xl md:p-6">
+      <div className="mb-3 flex shrink-0 items-center justify-between gap-3">
+        <h3 className="text-sm font-semibold uppercase tracking-widest text-white/75 md:text-base">Today's Meetings</h3>
+        <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white/80">
+          {statusConfigs.AVAILABLE.meetings.length} meetings
+        </span>
+      </div>
+      <div className="custom-scrollbar flex min-h-0 flex-col gap-2 overflow-y-auto pr-1">
+        {statusConfigs.AVAILABLE.meetings.map((meeting) => (
+          <div
+            key={meeting.id}
+            className="flex flex-col justify-between gap-2 rounded-2xl border border-white/10 bg-black/10 px-4 py-3 sm:flex-row sm:items-center md:px-5"
+          >
+            <div className="min-w-0">
+              <h4 className="truncate text-base font-semibold text-white md:text-lg">{meeting.title}</h4>
+              <p className="mt-0.5 truncate text-sm text-white/65">{meeting.users.full_name}</p>
+            </div>
+            <p className="shrink-0 text-sm font-medium tabular-nums text-white/85 md:text-base">
+              {formatTime(meeting.start_time)} - {formatTime(meeting.end_time)}
+            </p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
   const renderEmptyMeetingCard = () => (
     <div className="bg-white/5 border border-white/10 p-6 rounded-[2.5rem] w-full max-w-5xl flex flex-row items-center gap-6 text-left shadow-xl backdrop-blur-md mt-6 md:mt-10 animate-fade-in">
       <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-400 to-green-600 shadow-lg shadow-green-500/20 flex-shrink-0">
@@ -1039,12 +1072,18 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
       <div className="z-10 grid grid-rows-[auto_1fr_auto] h-full w-full gap-6 md:gap-8">
         {renderHeader()}
 
-        <div className="flex flex-col items-center justify-center px-4 w-full max-w-7xl mx-auto text-center min-h-0 self-center">
+        <div className={`flex flex-col items-center justify-center px-4 w-full max-w-7xl mx-auto text-center min-h-0 ${
+          isPresentationMode && simulatedStatus === 'AVAILABLE' ? 'self-stretch' : 'self-center'
+        }`}>
           <div className="w-full flex justify-center items-center shrink-0 max-w-full px-6">
             {renderStatusDisplay()}
           </div>
           
-          {meetingToDisplay ? renderUpcomingMeetingCard() : renderEmptyMeetingCard()}
+          {isPresentationMode && simulatedStatus === 'AVAILABLE'
+            ? renderPresentationMeetingList()
+            : meetingToDisplay
+              ? renderUpcomingMeetingCard()
+              : renderEmptyMeetingCard()}
         </div>
 
         {/* --- BOTTOM CONTROLS FOOTER --- */}
