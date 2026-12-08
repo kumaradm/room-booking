@@ -62,7 +62,7 @@ export default function CameraHost({ roomId }) {
 
     let detectionTimer;
     let isActive = true;
-    const DETECTION_INTERVAL = 60000;
+    const DETECTION_INTERVAL = 1000;
 
     // Set up real-time broadcast channel matching the occupancy sensor client
     const channel = supabase.channel('room-occupancy-sync');
