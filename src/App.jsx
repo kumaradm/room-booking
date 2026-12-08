@@ -502,7 +502,7 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
   // --- OVERRIDE ROUTER WITH DEV DYNAMIC STATES ---
   const useSimulatedStatus = USE_SIMULATOR || (isPresentationMode && presentationMode !== 'AUTO');
   const simulatedMeeting = statusConfigs[simulatedStatus]?.meeting || statusConfigs.IN_USE.meeting;
-  const currentStatus = isPresentationMode && simulatedStatus === 'AVAILABLE'
+  const currentStatus = isPresentationMode && presentationMode !== 'AUTO' && simulatedStatus === 'AVAILABLE'
     ? {
       ...statusConfigs.AVAILABLE,
       subtext: presentationNextMeeting
@@ -515,7 +515,7 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
   const activeMeeting = useSimulatedStatus
     ? (simulatedStatus === 'IN_USE' || simulatedStatus === 'BREAK' ? simulatedMeeting : null)
     : kioskState.activeMeeting;
-  const meetingToDisplay = isPresentationMode && simulatedStatus === 'AVAILABLE'
+  const meetingToDisplay = isPresentationMode && presentationMode !== 'AUTO' && simulatedStatus === 'AVAILABLE'
     ? presentationNextMeeting
     : useSimulatedStatus
       ? simulatedMeeting
