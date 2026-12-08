@@ -60,7 +60,7 @@ const calculateExtendedEndDateTime = (meeting, hours, minutes) => {
 };
 
 // --- INNER APP LOGIC (Consumes MSAL Context Safely) ---
-function AppContent({ isMsalInitialized }) {
+function AppContent({ isMsalInitialized, isPresentationMode }) {
   // --- ROUTING: Check if this device should be the camera ---
   const queryParams = new URLSearchParams(window.location.search);
   const isCameraMode = queryParams.get('mode') === 'camera';
@@ -90,13 +90,29 @@ function AppContent({ isMsalInitialized }) {
   const cancellationRequestedForRef = useRef(null);
 
   // Simulated status for testing purposes (can be toggled to 'STARTING_SOON', 'IN_USE', 'BREAK')
-  const [simulatedStatus, setSimulatedStatus] = useState('IN_USE'); 
+  const [simulatedStatus, setSimulatedStatus] = useState(isPresentationMode ? 'AVAILABLE' : 'IN_USE');
+  const [presentationMode, setPresentationMode] = useState('AVAILABLE');
 
   const statusConfigs = {
+    AVAILABLE: {
+      text: "AVAILABLE",
+      bgStyle: "from-[#30D158] to-[#0C3E1E]",
+      textSize: "md:text-[8rem] xl:text-[9.5rem]",
+      subtext: "Until 10:30 AM",
+      meeting: {
+        id: "presentation-next",
+        booking_date: new Date().toISOString().split('T')[0],
+        title: "Product Planning",
+        start_time: "10:30",
+        end_time: "11:00",
+        is_private: false,
+        users: { full_name: "Jordan Lee" }
+      }
+    },
     STARTING_SOON: {
       text: "STARTING SOON",
       bgStyle: "from-[#FFD60A] to-[#3D2800]",
-      textSize: "md:text-[6rem] xl:text-[7.5rem]",
+      textSize: "text-[clamp(3rem,8vw,7.5rem)]",
       subtext: "",
       countdown: { 
         label: "Next meeting will start in", 
@@ -143,7 +159,7 @@ function AppContent({ isMsalInitialized }) {
       text: "BREAK",
       bgStyle: "from-[#007AFF] to-[#002D6C]", 
       textSize: "md:text-[8rem] xl:text-[9.5rem]",
-      subtext: "Calm down period active",
+      subtext: "",
       countdown: { 
         label: "Break ends when meeting ends in", 
         primary: "00", 
@@ -467,10 +483,18 @@ function AppContent({ isMsalInitialized }) {
   }, [bookings, timeStrings]);
 
   // --- OVERRIDE ROUTER WITH DEV DYNAMIC STATES ---
-  const currentStatus = USE_SIMULATOR ? statusConfigs[simulatedStatus] : kioskState.status;
-  const activeMeeting  = USE_SIMULATOR ? statusConfigs[simulatedStatus].meeting : kioskState.activeMeeting;
-  const meetingToDisplay = USE_SIMULATOR ? statusConfigs[simulatedStatus].meeting : kioskState.meetingToDisplay;
-  const nextMeeting = USE_SIMULATOR ? (simulatedStatus === 'STARTING_SOON' ? statusConfigs.STARTING_SOON.meeting : null) : kioskState.nextMeeting;
+  const useSimulatedStatus = USE_SIMULATOR || isPresentationMode;
+  const simulatedMeeting = statusConfigs[simulatedStatus]?.meeting || statusConfigs.IN_USE.meeting;
+  const currentStatus = useSimulatedStatus ? statusConfigs[simulatedStatus] : kioskState.status;
+  const activeMeeting = useSimulatedStatus
+    ? (simulatedStatus === 'IN_USE' || simulatedStatus === 'BREAK' ? simulatedMeeting : null)
+    : kioskState.activeMeeting;
+  const meetingToDisplay = useSimulatedStatus
+    ? simulatedMeeting
+    : kioskState.meetingToDisplay;
+  const nextMeeting = useSimulatedStatus
+    ? (simulatedStatus === 'STARTING_SOON' ? simulatedMeeting : null)
+    : kioskState.nextMeeting;
 
   const currentTargetMeeting = activeMeeting || nextMeeting;
   const extendedEndDateTime = activeMeeting
@@ -484,12 +508,13 @@ function AppContent({ isMsalInitialized }) {
   }, [currentTargetMeeting, currentTime]);
 
   const isLastFiveMinutes = useMemo(() => {
+    if (isPresentationMode && simulatedStatus === 'IN_USE') return true;
     if (currentStatus?.text !== "IN USE" || !activeMeeting) return false;
     const nowMins = timeToMinutes(timeStrings.timeStr);
     const endMins = timeToMinutes(activeMeeting.end_time);
     const remaining = endMins - nowMins;
     return remaining > 0 && remaining <= 5;
-  }, [currentStatus, activeMeeting, timeStrings.timeStr]);
+  }, [currentStatus, activeMeeting, timeStrings.timeStr, isPresentationMode, simulatedStatus]);
 
   useEffect(() => {
     if (currentTargetMeeting?.id !== lastActiveMeetingIdRef.current) {
@@ -528,11 +553,22 @@ function AppContent({ isMsalInitialized }) {
   }, [getOutlookToken]);
 
   const handleResumeMeeting = () => {
+    if (isPresentationMode) {
+      setSimulatedStatus('IN_USE');
+      setPresentationMode('IN_USE');
+      return;
+    }
     setResumedBreakDate(timeStrings.dateStr);
   };
 
   const handleExtendMeeting = async () => {
     if (!activeMeeting) return;
+    if (isPresentationMode) {
+      setPresentationMode('IN_USE');
+      setSimulatedStatus('IN_USE');
+      setCurrentPage('dashboard');
+      return;
+    }
     setIsExtending(true);
 
     const token = await getOutlookToken();
@@ -578,6 +614,11 @@ function AppContent({ isMsalInitialized }) {
 
   const handleEndMeetingEarly = async () => {
     if (!activeMeeting) return;
+    if (isPresentationMode) {
+      setPresentationMode('AVAILABLE');
+      setSimulatedStatus('AVAILABLE');
+      return;
+    }
 
     const token = await getOutlookToken();
     if (!token) return;
@@ -625,7 +666,7 @@ function AppContent({ isMsalInitialized }) {
     }
   };
 
-  const activeMeetingId = activeMeeting?.id;
+  const activeMeetingId = isPresentationMode ? null : activeMeeting?.id;
   useEffect(() => {
     if (!activeMeetingId || !hasCheckedIn || isBreakActive || isPersonDetected === null) {
       emptyMinuteChecksRef.current = 0;
@@ -652,8 +693,9 @@ function AppContent({ isMsalInitialized }) {
     return () => clearInterval(occupancyCheckInterval);
   }, [activeMeetingId, hasCheckedIn, isPersonDetected, isBreakActive, handleCancelGhostMeeting]);
 
-  const showCheckInButton = isWithinCheckInWindow && !hasCheckedIn;
+  const showCheckInButton = !isPresentationMode && isWithinCheckInWindow && !hasCheckedIn;
   const showEmptyRoomWarning = Boolean(activeMeeting) &&
+    !isPresentationMode &&
     hasCheckedIn &&
     isPersonDetected === false &&
     !isBreakActive;
@@ -695,7 +737,11 @@ function AppContent({ isMsalInitialized }) {
 
   const renderStatusDisplay = () => (
     <div className="w-full max-w-full text-center flex flex-col items-center justify-center overflow-hidden px-4">
-      <h2 className={`text-6xl md:leading-none tracking-tight font-black text-white drop-shadow-2xl select-none uppercase break-words max-w-full w-full block ${currentStatus.textSize}`}>
+      <h2 className={`leading-none tracking-tight font-black text-white drop-shadow-2xl select-none uppercase whitespace-nowrap max-w-full w-full block ${
+        currentStatus.text === 'STARTING SOON'
+          ? 'text-[clamp(3rem,8vw,7.5rem)]'
+          : `text-6xl ${currentStatus.textSize}`
+      }`}>
         {currentStatus.text}
       </h2>
 
@@ -828,6 +874,82 @@ function AppContent({ isMsalInitialized }) {
     );
   };
 
+  const presentationModes = [
+    { key: 'AVAILABLE', label: 'Available', color: 'green' },
+    { key: 'STARTING_SOON', label: 'Starting soon', color: 'amber' },
+    { key: 'IN_USE', label: 'In use', color: 'red' },
+    { key: 'BREAK', label: 'Break', color: 'blue' },
+    { key: 'EXTEND', label: 'Extend meeting', color: 'indigo' }
+  ];
+  const presentationNavColors = {
+    green: {
+      bar: 'border-emerald-300/25 bg-emerald-950/90',
+      active: 'bg-emerald-400 text-emerald-950',
+      idle: 'text-emerald-100/70 hover:bg-emerald-400/15 hover:text-white'
+    },
+    amber: {
+      bar: 'border-amber-300/25 bg-amber-950/90',
+      active: 'bg-amber-300 text-amber-950',
+      idle: 'text-amber-100/70 hover:bg-amber-300/15 hover:text-white'
+    },
+    red: {
+      bar: 'border-red-300/25 bg-red-950/90',
+      active: 'bg-red-400 text-red-950',
+      idle: 'text-red-100/70 hover:bg-red-400/15 hover:text-white'
+    },
+    blue: {
+      bar: 'border-blue-300/25 bg-blue-950/90',
+      active: 'bg-blue-400 text-blue-950',
+      idle: 'text-blue-100/70 hover:bg-blue-400/15 hover:text-white'
+    },
+    indigo: {
+      bar: 'border-indigo-300/25 bg-indigo-950/90',
+      active: 'bg-indigo-300 text-indigo-950',
+      idle: 'text-indigo-100/70 hover:bg-indigo-300/15 hover:text-white'
+    }
+  };
+  const selectedPresentationMode = presentationModes.find(mode => mode.key === presentationMode);
+  const presentationColors = presentationNavColors[selectedPresentationMode?.color || 'green'];
+
+  const selectPresentationMode = (mode) => {
+    setPresentationMode(mode);
+    setCurrentPage(mode === 'EXTEND' ? 'extend' : 'dashboard');
+    setSimulatedStatus(mode === 'EXTEND' ? 'IN_USE' : mode);
+    setExtendHours(0);
+    setExtendMinutes(30);
+  };
+
+  const presentationNavigation = isPresentationMode && (
+    <nav
+      aria-label="Presentation modes"
+      className={`fixed bottom-4 left-1/2 z-[100] w-[calc(100%-1rem)] max-w-max -translate-x-1/2 rounded-full border p-1.5 shadow-2xl backdrop-blur-xl ${presentationColors.bar}`}
+    >
+      <div className="flex max-w-full gap-1 overflow-x-auto">
+        {presentationModes.map((mode, index) => (
+          <button
+            key={mode.key}
+            type="button"
+            aria-label={`Show ${mode.label}`}
+            aria-current={presentationMode === mode.key ? 'step' : undefined}
+            onClick={() => selectPresentationMode(mode.key)}
+            className={`flex shrink-0 items-center gap-2 rounded-full px-3 py-2.5 text-xs font-semibold transition sm:px-4 sm:text-sm ${
+              presentationMode === mode.key ? presentationColors.active : presentationColors.idle
+            }`}
+          >
+            <span className="text-[10px] opacity-70">{index + 1}</span>
+            {mode.label}
+          </button>
+        ))}
+      </div>
+    </nav>
+  );
+  const withPresentationNavigation = content => (
+    <>
+      {content}
+      {presentationNavigation}
+    </>
+  );
+
   // --- RENDER ROUTER LAYER ---
   if (isAuthResolving || !isAuthenticated) {
     return (
@@ -855,7 +977,7 @@ function AppContent({ isMsalInitialized }) {
   }
 
   if (currentPage === 'schedule') {
-    return (
+    return withPresentationNavigation(
       <SchedulePage 
         roomEmail={room.email} 
         renderHeader={() => renderHeader('black')} 
@@ -865,7 +987,7 @@ function AppContent({ isMsalInitialized }) {
   }
 
   if (currentPage === 'booking') {
-    return (
+    return withPresentationNavigation(
       <BookingPage 
         roomId={room.id}
         renderHeader={() => renderHeader('black')} 
@@ -876,7 +998,7 @@ function AppContent({ isMsalInitialized }) {
   }
 
   if (currentPage === 'extend') {
-    return (
+    return withPresentationNavigation(
       <ExtendMeetingPage
         activeMeeting={activeMeeting}
         extendHours={extendHours}
@@ -886,7 +1008,12 @@ function AppContent({ isMsalInitialized }) {
         extendedEndDateTime={extendedEndDateTime}
         isExtending={isExtending}
         handleExtendMeeting={handleExtendMeeting}
-        setCurrentPage={setCurrentPage}
+        setCurrentPage={(page) => {
+          if (isPresentationMode && page === 'dashboard' && presentationMode === 'EXTEND') {
+            setPresentationMode('IN_USE');
+          }
+          setCurrentPage(page);
+        }}
         renderHeader={renderHeader}
       />
     );
@@ -894,6 +1021,7 @@ function AppContent({ isMsalInitialized }) {
 
   // Kiosk Dashboard Default Dynamic Wrapper Layout
   return (
+    <>
     <div className={`h-screen w-screen max-h-screen bg-gradient-to-br ${currentStatus.bgStyle} text-slate-100 p-4 font-sans transition-all duration-1000 ease-in-out overflow-hidden select-none relative flex flex-col justify-between`}>  
       <div className={`absolute top-8 left-1/2 -translate-x-1/2 z-50 transition-all duration-500 ease-[cubic-bezier(0.175,0.885,0.32,1.275)] ${showToast ? 'translate-y-4 opacity-100' : '-translate-y-12 opacity-0 pointer-events-none'}`}>
         <div className="bg-black/70 backdrop-blur-xl border border-white/10 px-8 py-3.5 rounded-full shadow-[0_24px_50px_-12px_rgba(0,0,0,0.5)] flex items-center gap-4 w-max">
@@ -1013,7 +1141,9 @@ function AppContent({ isMsalInitialized }) {
         </div>
       </div>
 
-      <OccupancySensor roomId={room.id} onOccupancyChange={setIsPersonDetected} />
+      {!isPresentationMode && (
+        <OccupancySensor roomId={room.id} onOccupancyChange={setIsPersonDetected} />
+      )}
 
       {/* FLOATING DEV SIMULATOR CONTROL PANEL (Only renders when simulation mode is active) */}
       {USE_SIMULATOR && (
@@ -1045,12 +1175,15 @@ function AppContent({ isMsalInitialized }) {
         </div>
       )}
     </div>
+    {presentationNavigation}
+    </>
   );
 }
 
 // --- OUTER WRAPPER ---
 function AuthenticatedApp() {
   const [isMsalInitialized, setIsMsalInitialized] = useState(false);
+  const isPresentationMode = new URLSearchParams(window.location.search).get('mode') === 'presentation';
 
   useEffect(() => {
     msalInstance.initialize()
@@ -1072,7 +1205,7 @@ function AuthenticatedApp() {
 
   return (
     <MsalProvider instance={msalInstance}>
-      <AppContent isMsalInitialized={isMsalInitialized} />
+      <AppContent isMsalInitialized={isMsalInitialized} isPresentationMode={isPresentationMode} />
     </MsalProvider>
   );
 }
