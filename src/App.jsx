@@ -483,16 +483,43 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
     }
   }, [isPresentationMode, presentationMode, kioskState.status.text]);
 
+  const presentationNextMeeting = useMemo(() => {
+    const nowMinutes = timeToMinutes(timeStrings.timeStr);
+    return bookings.find(booking =>
+      booking.booking_date === timeStrings.dateStr &&
+      timeToMinutes(booking.start_time) > nowMinutes
+    ) || null;
+  }, [bookings, timeStrings]);
+
+  const futureMeetingsCount = useMemo(() => {
+    const nowMinutes = timeToMinutes(timeStrings.timeStr);
+    return bookings.filter(booking =>
+      booking.booking_date === timeStrings.dateStr &&
+      timeToMinutes(booking.start_time) > nowMinutes
+    ).length;
+  }, [bookings, timeStrings]);
+
   // --- OVERRIDE ROUTER WITH DEV DYNAMIC STATES ---
   const useSimulatedStatus = USE_SIMULATOR || (isPresentationMode && presentationMode !== 'AUTO');
   const simulatedMeeting = statusConfigs[simulatedStatus]?.meeting || statusConfigs.IN_USE.meeting;
-  const currentStatus = useSimulatedStatus ? statusConfigs[simulatedStatus] : kioskState.status;
+  const currentStatus = isPresentationMode && simulatedStatus === 'AVAILABLE'
+    ? {
+      ...statusConfigs.AVAILABLE,
+      subtext: presentationNextMeeting
+        ? `Until ${formatTime(presentationNextMeeting.start_time)}`
+        : 'For the rest of the day'
+    }
+    : useSimulatedStatus
+      ? statusConfigs[simulatedStatus]
+      : kioskState.status;
   const activeMeeting = useSimulatedStatus
     ? (simulatedStatus === 'IN_USE' || simulatedStatus === 'BREAK' ? simulatedMeeting : null)
     : kioskState.activeMeeting;
-  const meetingToDisplay = useSimulatedStatus
-    ? simulatedMeeting
-    : kioskState.meetingToDisplay;
+  const meetingToDisplay = isPresentationMode && simulatedStatus === 'AVAILABLE'
+    ? presentationNextMeeting
+    : useSimulatedStatus
+      ? simulatedMeeting
+      : kioskState.meetingToDisplay;
   const nextMeeting = useSimulatedStatus
     ? (simulatedStatus === 'STARTING_SOON' ? simulatedMeeting : null)
     : kioskState.nextMeeting;
@@ -1070,7 +1097,7 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
                 
                 {/* Badge now shows unconditionally, is completely static, and defaults to 0 */}
                 <span className="absolute -top-2 -right-2 flex h-6 w-6 items-center justify-center rounded-full bg-red-500 text-xs font-bold text-white shadow-lg">
-                  {bookings.length}
+                  {futureMeetingsCount}
                 </span>
               </button>
             ) : currentStatus.text === "BREAK" || currentStatus.text === "IN USE" ? (
