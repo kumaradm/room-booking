@@ -95,6 +95,7 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
   const [simulatedStatus, setSimulatedStatus] = useState(isPresentationMode ? 'AVAILABLE' : 'IN_USE');
   const [presentationMode, setPresentationMode] = useState('AVAILABLE');
   const [presentationMeetingStartAt, setPresentationMeetingStartAt] = useState(null);
+  const [presentationMeetingEndAt, setPresentationMeetingEndAt] = useState(null);
   const [presentationDemoMeeting, setPresentationDemoMeeting] = useState(null);
 
   const statusConfigs = {
@@ -537,6 +538,17 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
               secondary: String(Math.floor((Math.max(0, presentationMeetingStartAt - currentTime) % 60000) / 1000)).padStart(2, '0')
             }
           }
+          : {}),
+        ...(isPresentationMode && effectiveSimulatedStatus === 'IN_USE' && presentationMeetingEndAt
+          ? {
+            countdown: {
+              ...statusConfigs.IN_USE.countdown,
+              primary: String(Math.floor(Math.max(0, presentationMeetingEndAt - currentTime) / 60000)).padStart(2, '0'),
+              primaryLabel: 'Minutes',
+              secondary: String(Math.floor((Math.max(0, presentationMeetingEndAt - currentTime) % 60000) / 1000)).padStart(2, '0'),
+              secondaryLabel: 'Seconds'
+            }
+          }
           : {})
       }
       : kioskState.status;
@@ -748,7 +760,13 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
     ? (['STARTING SOON', 'IN USE'].includes(currentStatus.text) ? currentTargetMeeting?.id : null)
     : activeMeeting?.id;
   useEffect(() => {
-    if (!activeMeetingId || !hasCheckedIn || (!isPresentationMode && isBreakActive) || isPersonDetected === null) {
+    if (
+      !activeMeetingId ||
+      !hasCheckedIn ||
+      (isPresentationMode && currentStatus.text !== 'IN USE') ||
+      (!isPresentationMode && isBreakActive) ||
+      isPersonDetected === null
+    ) {
       emptyMinuteChecksRef.current = 0;
       return;
     }
@@ -771,7 +789,7 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
     }, 60000);
 
     return () => clearInterval(occupancyCheckInterval);
-  }, [activeMeetingId, hasCheckedIn, isPersonDetected, isBreakActive, isPresentationMode, handleCancelGhostMeeting]);
+  }, [activeMeetingId, hasCheckedIn, isPersonDetected, isBreakActive, isPresentationMode, currentStatus.text, handleCancelGhostMeeting]);
 
   const showCheckInButton = isWithinCheckInWindow && !hasCheckedIn;
   const isOccupancyTrackedMeeting = Boolean(activeMeeting) ||
@@ -779,6 +797,7 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
   const showEmptyRoomWarning = isOccupancyTrackedMeeting &&
     hasCheckedIn &&
     isPersonDetected === false &&
+    (!isPresentationMode || currentStatus.text === 'IN USE') &&
     (isPresentationMode || !isBreakActive);
   const showRoomWarning = showEmptyRoomWarning ||
     (showCheckInButton && (
@@ -1021,7 +1040,7 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
       if (mode === 'STARTING_SOON') {
         meetingStartAt.setTime(meetingStartAt.getTime() + 5 * 60000);
       }
-      const meetingEndAt = new Date(meetingStartAt.getTime() + 30 * 60000);
+      const meetingEndAt = new Date(meetingStartAt.getTime() + 6 * 60000);
       const pad = value => String(value).padStart(2, '0');
       const localDate = date =>
         `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -1029,6 +1048,7 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
       const demoMeeting = statusConfigs[mode].meeting;
 
       setPresentationMeetingStartAt(meetingStartAt);
+      setPresentationMeetingEndAt(meetingEndAt);
       setPresentationDemoMeeting({
         ...demoMeeting,
         booking_date: localDate(meetingStartAt),
@@ -1041,6 +1061,7 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
       cancellationRequestedForRef.current = null;
     } else {
       setPresentationMeetingStartAt(null);
+      setPresentationMeetingEndAt(null);
       setPresentationDemoMeeting(null);
     }
     setExtendHours(0);
