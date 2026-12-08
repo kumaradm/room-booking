@@ -989,7 +989,7 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
   const presentationNavigation = isPresentationMode && (
     <nav
       aria-label="Presentation modes"
-      className={`fixed bottom-4 left-1/2 z-[100] w-[calc(100%-1rem)] max-w-max -translate-x-1/2 rounded-full border p-1.5 shadow-2xl backdrop-blur-xl ${presentationColors.bar}`}
+      className={`fixed top-4 left-1/2 z-[100] w-[calc(100%-1rem)] max-w-max -translate-x-1/2 rounded-full border p-1.5 shadow-2xl backdrop-blur-xl ${presentationColors.bar}`}
     >
       <div className="flex max-w-full gap-1 overflow-x-auto">
         {presentationModes.map((mode, index) => (
