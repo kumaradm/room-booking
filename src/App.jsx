@@ -94,6 +94,8 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
   // Simulated status for testing purposes (can be toggled to 'STARTING_SOON', 'IN_USE', 'BREAK')
   const [simulatedStatus, setSimulatedStatus] = useState(isPresentationMode ? 'AVAILABLE' : 'IN_USE');
   const [presentationMode, setPresentationMode] = useState('AVAILABLE');
+  const [presentationMeetingStartAt, setPresentationMeetingStartAt] = useState(null);
+  const [presentationDemoMeeting, setPresentationDemoMeeting] = useState(null);
 
   const statusConfigs = {
     AVAILABLE: {
@@ -509,8 +511,15 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
 
   // --- OVERRIDE ROUTER WITH DEV DYNAMIC STATES ---
   const useSimulatedStatus = USE_SIMULATOR || (isPresentationMode && presentationMode !== 'AUTO');
-  const simulatedMeeting = statusConfigs[simulatedStatus]?.meeting || statusConfigs.IN_USE.meeting;
-  const currentStatus = isPresentationMode && presentationMode !== 'AUTO' && simulatedStatus === 'AVAILABLE'
+  const presentationDemoMeetingStarted = isPresentationMode &&
+    presentationMode === 'STARTING_SOON' &&
+    presentationMeetingStartAt &&
+    currentTime >= presentationMeetingStartAt;
+  const effectiveSimulatedStatus = presentationDemoMeetingStarted ? 'IN_USE' : simulatedStatus;
+  const simulatedMeeting = presentationDemoMeeting ||
+    statusConfigs[effectiveSimulatedStatus]?.meeting ||
+    statusConfigs.IN_USE.meeting;
+  const currentStatus = isPresentationMode && presentationMode !== 'AUTO' && effectiveSimulatedStatus === 'AVAILABLE'
     ? {
       ...statusConfigs.AVAILABLE,
       subtext: presentationNextMeeting
@@ -518,18 +527,29 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
         : 'For the rest of the day'
     }
     : useSimulatedStatus
-      ? statusConfigs[simulatedStatus]
+      ? {
+        ...statusConfigs[effectiveSimulatedStatus],
+        ...(isPresentationMode && effectiveSimulatedStatus === 'STARTING_SOON' && presentationMeetingStartAt
+          ? {
+            countdown: {
+              ...statusConfigs.STARTING_SOON.countdown,
+              primary: String(Math.floor(Math.max(0, presentationMeetingStartAt - currentTime) / 60000)).padStart(2, '0'),
+              secondary: String(Math.floor((Math.max(0, presentationMeetingStartAt - currentTime) % 60000) / 1000)).padStart(2, '0')
+            }
+          }
+          : {})
+      }
       : kioskState.status;
   const activeMeeting = useSimulatedStatus
-    ? (simulatedStatus === 'IN_USE' || simulatedStatus === 'BREAK' ? simulatedMeeting : null)
+    ? (effectiveSimulatedStatus === 'IN_USE' || effectiveSimulatedStatus === 'BREAK' ? simulatedMeeting : null)
     : kioskState.activeMeeting;
-  const meetingToDisplay = isPresentationMode && presentationMode !== 'AUTO' && simulatedStatus === 'AVAILABLE'
+  const meetingToDisplay = isPresentationMode && presentationMode !== 'AUTO' && effectiveSimulatedStatus === 'AVAILABLE'
     ? presentationNextMeeting
     : useSimulatedStatus
       ? simulatedMeeting
       : kioskState.meetingToDisplay;
   const nextMeeting = useSimulatedStatus
-    ? (simulatedStatus === 'STARTING_SOON' ? simulatedMeeting : null)
+    ? (effectiveSimulatedStatus === 'STARTING_SOON' ? simulatedMeeting : null)
     : kioskState.nextMeeting;
 
   const currentTargetMeeting = activeMeeting || nextMeeting;
@@ -537,20 +557,35 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
     ? calculateExtendedEndDateTime(activeMeeting, extendHours, extendMinutes)
     : null;
   
-  const isWithinCheckInWindow = useMemo(() => {
+  const checkInWindow = useMemo(() => {
     if (!currentTargetMeeting) return false;
-    const { start, end } = getCheckInWindow(currentTargetMeeting);
+    if (
+      isPresentationMode &&
+      presentationMeetingStartAt &&
+      ['STARTING_SOON', 'IN_USE'].includes(presentationMode)
+    ) {
+      return {
+        start: new Date(presentationMeetingStartAt.getTime() - 5 * 60000),
+        end: new Date(presentationMeetingStartAt.getTime() + 5 * 60000)
+      };
+    }
+    return getCheckInWindow(currentTargetMeeting);
+  }, [currentTargetMeeting, isPresentationMode, presentationMeetingStartAt, presentationMode]);
+
+  const isWithinCheckInWindow = useMemo(() => {
+    if (!checkInWindow) return false;
+    const { start, end } = checkInWindow;
     return currentTime >= start && currentTime <= end;
-  }, [currentTargetMeeting, currentTime]);
+  }, [checkInWindow, currentTime]);
 
   const isLastFiveMinutes = useMemo(() => {
-    if (isPresentationMode && simulatedStatus === 'IN_USE') return true;
+    if (isPresentationMode && effectiveSimulatedStatus === 'IN_USE') return true;
     if (currentStatus?.text !== "IN USE" || !activeMeeting) return false;
     const nowMins = timeToMinutes(timeStrings.timeStr);
     const endMins = timeToMinutes(activeMeeting.end_time);
     const remaining = endMins - nowMins;
     return remaining > 0 && remaining <= 5;
-  }, [currentStatus, activeMeeting, timeStrings.timeStr, isPresentationMode, simulatedStatus]);
+  }, [currentStatus, activeMeeting, timeStrings.timeStr, isPresentationMode, effectiveSimulatedStatus]);
 
   useEffect(() => {
     if (currentTargetMeeting?.id !== lastActiveMeetingIdRef.current) {
@@ -738,7 +773,7 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
     return () => clearInterval(occupancyCheckInterval);
   }, [activeMeetingId, hasCheckedIn, isPersonDetected, isBreakActive, isPresentationMode, handleCancelGhostMeeting]);
 
-  const showCheckInButton = !isPresentationMode && isWithinCheckInWindow && !hasCheckedIn;
+  const showCheckInButton = isWithinCheckInWindow && !hasCheckedIn;
   const isOccupancyTrackedMeeting = Boolean(activeMeeting) ||
     (isPresentationMode && currentStatus.text === 'STARTING SOON' && Boolean(nextMeeting));
   const showEmptyRoomWarning = isOccupancyTrackedMeeting &&
@@ -746,7 +781,9 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
     isPersonDetected === false &&
     (isPresentationMode || !isBreakActive);
   const showRoomWarning = showEmptyRoomWarning ||
-    (!isBreakActive && isPersonDetected === false && showCheckInButton);
+    (showCheckInButton && (
+      isPresentationMode || (!isBreakActive && isPersonDetected === false)
+    ));
 
   const warningLabelText = useMemo(() => {
     if (!showRoomWarning || !currentTargetMeeting) return "";
@@ -757,7 +794,7 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
     }
 
     if (showCheckInButton) {
-      const { end: checkInDeadline } = getCheckInWindow(currentTargetMeeting);
+      const { end: checkInDeadline } = checkInWindow;
       const minutesLeftToCheckIn = Math.max(
         0,
         Math.ceil((checkInDeadline.getTime() - currentTime.getTime()) / 60000)
@@ -769,13 +806,11 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
       return `Please check in within ${minutesLeftToCheckIn} ${minutesLeftToCheckIn === 1 ? 'minute' : 'minutes'} to save your booking.`;
     }
     return "";
-  }, [showRoomWarning, showEmptyRoomWarning, showCheckInButton, currentTime, currentTargetMeeting]);
+  }, [showRoomWarning, showEmptyRoomWarning, showCheckInButton, currentTime, checkInWindow]);
 
   const handleOccupancyChange = useCallback((isOccupied) => {
     setIsPersonDetected(isOccupied);
-    const presentationCheckInStatus = isPresentationMode &&
-      ['STARTING SOON', 'IN USE'].includes(currentStatus.text);
-    if (isOccupied && !hasCheckedIn && (presentationCheckInStatus || isWithinCheckInWindow)) {
+    if (isOccupied && !hasCheckedIn && isWithinCheckInWindow) {
       setHasCheckedIn(true);
       if (isPresentationMode) {
         setPresentationNotice('Occupancy detected — automatically checked in');
@@ -783,10 +818,11 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
         setTimeout(() => setShowToast(false), 3500);
       }
     }
-  }, [currentStatus.text, hasCheckedIn, isPresentationMode, isWithinCheckInWindow]);
+  }, [hasCheckedIn, isPresentationMode, isWithinCheckInWindow]);
 
   const handleCheckIn = async () => {
     setHasCheckedIn(true);
+    if (isPresentationMode) setPresentationNotice('Checked in successfully');
     setShowToast(true);
     setTimeout(() => setShowToast(false), 3000);
   };
@@ -970,7 +1006,9 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
   };
   const activePresentationMode = presentationMode === 'AUTO'
     ? kioskState.status.text.replace(' ', '_')
-    : presentationMode;
+    : presentationDemoMeetingStarted
+      ? 'IN_USE'
+      : presentationMode;
   const selectedPresentationMode = presentationModes.find(mode => mode.key === activePresentationMode);
   const presentationColors = presentationNavColors[selectedPresentationMode?.color || 'green'];
 
@@ -979,8 +1017,31 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
     setCurrentPage(mode === 'EXTEND' ? 'extend' : 'dashboard');
     setSimulatedStatus(mode === 'EXTEND' ? 'IN_USE' : mode);
     if (['STARTING_SOON', 'IN_USE'].includes(mode)) {
+      const meetingStartAt = new Date(currentTime);
+      if (mode === 'STARTING_SOON') {
+        meetingStartAt.setTime(meetingStartAt.getTime() + 5 * 60000);
+      }
+      const meetingEndAt = new Date(meetingStartAt.getTime() + 30 * 60000);
+      const pad = value => String(value).padStart(2, '0');
+      const localDate = date =>
+        `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+      const localTime = date => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+      const demoMeeting = statusConfigs[mode].meeting;
+
+      setPresentationMeetingStartAt(meetingStartAt);
+      setPresentationDemoMeeting({
+        ...demoMeeting,
+        booking_date: localDate(meetingStartAt),
+        start_time: localTime(meetingStartAt),
+        end_time: localTime(meetingEndAt)
+      });
       setIsPersonDetected(null);
       setHasCheckedIn(false);
+      emptyMinuteChecksRef.current = 0;
+      cancellationRequestedForRef.current = null;
+    } else {
+      setPresentationMeetingStartAt(null);
+      setPresentationDemoMeeting(null);
     }
     setExtendHours(0);
     setExtendMinutes(30);
@@ -1116,25 +1177,6 @@ function AppContent({ isMsalInitialized, isPresentationMode }) {
           </div>
           
           {meetingToDisplay ? renderUpcomingMeetingCard() : renderEmptyMeetingCard()}
-          {isPresentationMode && ['STARTING SOON', 'IN USE'].includes(currentStatus.text) && (
-            <div
-              aria-live="polite"
-              className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-full border border-white/15 bg-black/15 px-4 py-2 text-sm text-white/85"
-            >
-              <span className={`size-2.5 rounded-full ${
-                isPersonDetected === null
-                  ? 'animate-pulse bg-amber-300'
-                  : isPersonDetected
-                    ? 'bg-emerald-300'
-                    : 'bg-slate-300'
-              }`} />
-              <span>Occupancy sensor:</span>
-              <span className="font-semibold">
-                {isPersonDetected === null ? 'Connecting…' : isPersonDetected ? 'Room occupied' : 'Room empty'}
-              </span>
-              {hasCheckedIn && <span className="text-emerald-200">Auto-checked in</span>}
-            </div>
-          )}
         </div>
 
         {/* --- BOTTOM CONTROLS FOOTER --- */}
